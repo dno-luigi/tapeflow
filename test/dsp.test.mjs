@@ -39,6 +39,17 @@ const level = (x, from = 0, to = x.length) => {
   return Math.sqrt(sum / Math.max(1, n));
 };
 const round3 = (v) => Math.round(v * 1000) / 1000;
+const peak = (x) => {
+  let top = 0;
+  for (let i = 0; i < x.length; i += 1) top = Math.max(top, Math.abs(x[i]));
+  return top;
+};
+// Cutting a take into sections is how a level that pumps is measured, while a
+// single number for the whole take cannot see it.
+const sections = (x, n) => Array.from({ length: n }, (_, i) => {
+  const step = Math.floor(x.length / n);
+  return x.subarray(i * step, i * step + step);
+});
 
 test('a stretch of 2 is twice as long, and a stretch of a half is half', () => {
   assert.equal(timeStretch([tone()], 2)[0].length, N * 2);
@@ -85,19 +96,58 @@ test('the level comes back within a tenth, and the ends are where it is loosest'
   assert.ok(Math.abs(level(out, out.length - 800) - before) / before < 0.1, 'the tail faded past a tenth');
 });
 
-test('a key change comes back at the level it went in at', () => {
+test('a key change comes back at the level it went in at, section by section', () => {
   const before = level(tone());
-  // Measured before the fix: +12 was 15% quieter over the whole take, and one
-  // section was 49% down where the overlap of copies cancelled most.
+  // Measured before the fix: +12 was 15% quieter over the whole take, and its
+  // sections moved between 0.26 and 0.42 of 0.35, which one gain for the whole
+  // take left at 0.26 to 0.42.
   for (const semis of [1, 5, 12, -1, -12]) {
     const out = pitchShift([tone()], semis)[0];
     const after = level(out);
     assert.ok(Math.abs(after - before) / before < 0.02, 'key ' + semis + ' level moved: ' + round3(after) + ' from ' + round3(before));
   }
+  // Measured now: the sections of an octave up move 0.349 to 0.358 of 0.35. The
+  // bound is a twentieth, so a gain that only matches the take as a whole (which
+  // left sections 26% down) fails here.
+  const out = pitchShift([tone()], 12)[0];
+  const parts = sections(out, 20);
+  parts.forEach((part, i) => {
+    const after = level(part);
+    assert.ok(Math.abs(after - before) / before < 0.05, 'section ' + i + ' is ' + round3(after) + ' against ' + round3(before));
+  });
   // Silence has no level to match, and must not be raised.
   assert.equal(level(pitchShift([new Float32Array(400)], 12)[0]), 0);
-  // The take inside a key change still moves: measured, sections range from
-  // 0.26 to 0.42 of 0.35 where the copies cancel, which one gain does not fix.
+});
+
+test('the level follows a take that changes its level', () => {
+  // The first half is loud, the second quiet: one gain for the whole take made
+  // the quiet half 0.125 against 0.106, 18% too loud, because it only knew the
+  // take's level as a whole.
+  const take = new Float32Array(N);
+  for (let i = 0; i < N; i += 1) {
+    take[i] = (i < N / 2 ? 0.5 : 0.15) * Math.sin((2 * Math.PI * 220 * i) / SR);
+  }
+  const out = pitchShift([take], 12)[0];
+  const halves = sections(out, 2);
+  const source = sections(take, 2);
+  halves.forEach((half, i) => {
+    const before = level(source[i]);
+    const after = level(half);
+    assert.ok(Math.abs(after - before) / before < 0.05, 'half ' + i + ' is ' + round3(after) + ' against ' + round3(before));
+  });
+});
+
+test('a take that already peaks at full scale does not clip', () => {
+  // Measured: a take that peaks at 0.999 comes back at 1, and its level comes
+  // back 7.6% lower (0.652 against 0.706). The cap gives up level rather than
+  // the take; nothing ever comes back above full scale.
+  const hot = new Float32Array(N);
+  for (let i = 0; i < N; i += 1) hot[i] = 0.999 * Math.sin((2 * Math.PI * 220 * i) / SR);
+  for (const semis of [1, 5, 12, -12]) {
+    const out = pitchShift([hot], semis)[0];
+    assert.ok(peak(out) <= 1 + 1e-6, 'key ' + semis + ' peaked at ' + round3(peak(out)));
+    assert.ok(level(out) <= level(hot) + 1e-6, 'key ' + semis + ' came back louder than the take');
+  }
 });
 
 test('silence stays silence, and nothing in is nothing out', () => {
