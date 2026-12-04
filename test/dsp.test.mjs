@@ -53,6 +53,24 @@ const sections = (x, n) => Array.from({ length: n }, (_, i) => {
   const step = Math.floor(x.length / n);
   return x.subarray(i * step, i * step + step);
 });
+// The last window of a stretch is a release, not part of the take: the level is
+// measured over the body, before it.
+const body = (x) => x.subarray(0, Math.max(0, x.length - 2048));
+// How much the end of a take repeats itself at the synthesis hop. A frozen
+// window plays the same block again and again, which reads near 1; a release
+// does not.
+const selfSim = (x, lag, span = 8192) => {
+  const from = Math.max(0, x.length - span);
+  let num = 0;
+  let a = 0;
+  let b = 0;
+  for (let i = from; i + lag < x.length; i += 1) {
+    num += x[i] * x[i + lag];
+    a += x[i] * x[i];
+    b += x[i + lag] * x[i + lag];
+  }
+  return a > 1e-12 && b > 1e-12 ? num / Math.sqrt(a * b) : 0;
+};
 
 test('a stretch of 2 is twice as long, and a stretch of a half is half', () => {
   assert.equal(timeStretch([tone()], 2)[0].length, N * 2);
@@ -63,8 +81,10 @@ test('a stretch of 2 is twice as long, and a stretch of a half is half', () => {
 test('a stretch moves the length and leaves the pitch', () => {
   const out = timeStretch([tone()], 2)[0];
   assert.equal(out.length, N * 2);
-  // 220 Hz is 440 crossings a second, stretched or not.
-  assert.ok(Math.abs(crossings(out) - 440) <= 4, 'pitch moved: ' + crossings(out));
+  // 220 Hz is 440 crossings a second, stretched or not. The release at the end
+  // is not part of the take, so the pitch is read over the body.
+  const rate = crossings(body(out));
+  assert.ok(Math.abs(rate - 440) <= 4, 'pitch moved: ' + rate);
 });
 
 test('a resample moves the pitch and the length together', () => {
@@ -77,7 +97,8 @@ test('a resample moves the pitch and the length together', () => {
 test('the key moves by the semitones and the length stays exactly where it was', () => {
   const up = pitchShift([tone()], 12)[0];
   assert.equal(up.length, N, 'an octave up changed the length');
-  assert.ok(Math.abs(crossings(up) - 880) <= 8, 'an octave up did not double the pitch: ' + crossings(up));
+  const rate = crossings(body(up));
+  assert.ok(Math.abs(rate - 880) <= 8, 'an octave up did not double the pitch: ' + rate);
   // The drift was here: +1 to +12 came back one sample short.
   for (const semis of [1, 3, 5, 7, 12, -12]) {
     assert.equal(pitchShift([tone()], semis)[0].length, N, 'pitch ' + semis + ' changed the length');
@@ -96,7 +117,9 @@ test('the level comes back within a tenth, and the ends are where it is loosest'
   assert.ok(Math.abs(stretched - before) / before < 0.05, 'stretch level moved: ' + round3(stretched) + ' from ' + round3(before));
   const out = timeStretch([tone()], 2)[0];
   assert.ok(Math.abs(level(out, 0, 800) - before) / before < 0.1, 'the head faded past a tenth');
-  assert.ok(Math.abs(level(out, out.length - 800) - before) / before < 0.1, 'the tail faded past a tenth');
+  assert.ok(Math.abs(level(body(out)) - before) / before < 0.1, 'the body faded past a tenth');
+  // The end is a release now, so it is quiet on purpose rather than repeated.
+  assert.ok(level(out, out.length - 64) < before * 0.2, 'the take did not release at its end');
 });
 
 test('a key change comes back at the level it went in at, section by section', () => {
@@ -106,14 +129,14 @@ test('a key change comes back at the level it went in at, section by section', (
   // take left at 0.26 to 0.42.
   for (const semis of [1, 5, 12, -1, -12]) {
     const out = pitchShift([tone()], semis)[0];
-    const after = level(out);
+    const after = level(body(out));
     assert.ok(Math.abs(after - before) / before < 0.02, 'key ' + semis + ' level moved: ' + round3(after) + ' from ' + round3(before));
   }
   // Measured now: the sections of an octave up move 0.352 to 0.354 of 0.354,
   // because the windows sit on the take's own periods. The bound is a
   // twentieth, so a stretch that dips in its last sixth (0.26 before) fails.
   const out = pitchShift([tone()], 12)[0];
-  const parts = sections(out, 20);
+  const parts = sections(body(out), 20);
   parts.forEach((part, i) => {
     const after = level(part);
     assert.ok(Math.abs(after - before) / before < 0.05, 'section ' + i + ' is ' + round3(after) + ' against ' + round3(before));
@@ -132,13 +155,58 @@ test('the level follows a take that changes its level', () => {
     take[i] = (i < N / 2 ? 0.5 : 0.15) * Math.sin((2 * Math.PI * 220 * i) / SR);
   }
   const out = pitchShift([take], 12)[0];
-  const halves = sections(out, 2);
-  const source = sections(take, 2);
+  const halves = [out.subarray(0, N / 2), body(out).subarray(N / 2)];
+  const source = [take.subarray(0, N / 2), take.subarray(N / 2, N)];
   halves.forEach((half, i) => {
     const before = level(source[i]);
     const after = level(half);
     assert.ok(Math.abs(after - before) / before < 0.1, 'half ' + i + ' is ' + round3(after) + ' against ' + round3(before));
   });
+});
+
+test('the end of a take is released instead of a block played again', () => {
+  // A noise take has no pitch to line the windows up with, which is the case
+  // where the last windows used to freeze at the end of the take and play the
+  // same block again: measured, the end read 0.39 against itself at the hop
+  // before the release, and 0.015 after it.
+  const noise = new Float32Array(N);
+  let seed = 11;
+  for (let i = 0; i < N; i += 1) {
+    seed = (seed * 1103515245 + 12345) % 2147483648;
+    noise[i] = 0.35 * ((seed / 2147483648) * 2 - 1);
+  }
+  const out = pitchShift([noise], 12)[0];
+  assert.ok(Math.abs(selfSim(out, 1024)) < 0.2, 'the end repeats itself at the hop: ' + round3(selfSim(out, 1024)));
+  assert.ok(selfSim(out, 2048) < 0.2, 'the end repeats itself two hops out');
+});
+
+test('a music-like take keeps its level: chords, noise and transients', () => {
+  // Chords with a little noise and a strum every quarter second, which is the
+  // material the module actually sees: a take with both tonal and broadband
+  // content, and transients that no gain envelope or period can follow.
+  const music = new Float32Array(N);
+  for (let i = 0; i < N; i += 1) {
+    const t = i / SR;
+    music[i] = 0.14 * (Math.sin(2 * Math.PI * 220 * t) + Math.sin(2 * Math.PI * 277.2 * t) + Math.sin(2 * Math.PI * 330 * t));
+    music[i] += 0.02 * (Math.sin(i * 0.7) * Math.cos(i * 0.13));
+  }
+  for (let hit = 0; hit < 8; hit += 1) {
+    const at = hit * 2000 + 400;
+    for (let k = 0; k < 1200 && at + k < N; k += 1) {
+      music[at + k] += 0.35 * Math.exp(-k / 250) * (0.6 * (Math.sin((at + k) * 0.31) * Math.cos(k * 0.7)) + 0.4 * Math.sin((2 * Math.PI * 330 * k) / SR));
+    }
+  }
+  const before = level(body(music));
+  for (const semis of [12, 5, -12]) {
+    const out = pitchShift([music], semis)[0];
+    const after = level(body(out));
+    assert.ok(Math.abs(after - before) / before < 0.05, 'music at ' + semis + ' is ' + round3(after) + ' against ' + round3(before));
+    const parts = sections(body(out), 10);
+    parts.forEach((part, i) => {
+      const v = level(part);
+      assert.ok(Math.abs(v - before) / before < 0.2, 'music at ' + semis + ' section ' + i + ' is ' + round3(v));
+    });
+  }
 });
 
 test('a take that already peaks at full scale does not clip', () => {
@@ -193,5 +261,6 @@ test('two channels stay two channels of the same length', () => {
   assert.equal(out.length, 2);
   assert.equal(out[0].length, out[1].length);
   // Each side keeps its own pitch: a stretch must not fold the two together.
-  assert.ok(Math.abs(crossings(out[1]) - 660) <= 12, 'the right side lost its pitch: ' + crossings(out[1]));
+  const rate = crossings(body(out[1]));
+  assert.ok(Math.abs(rate - 660) <= 12, 'the right side lost its pitch: ' + rate);
 });
