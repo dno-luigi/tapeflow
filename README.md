@@ -101,6 +101,36 @@ Optionally set the `TRNV_URL` repository variable (e.g.
 is the live origin); the workflow then smoke-tests `/api/health` after deploying.
 The older `TAPEFLOW_URL` variable still works as a fallback.
 
+### Preview deployments
+
+A preview is a throwaway deployment of the Worker plus `dist/`, published under
+its own hostname. Previews run against **`tapeflow-previews`**, not the
+production `tapeflow` database: `wrangler.jsonc` gives the `previews` block its
+own `DB` binding (`d80abfe9-4bca-47b6-ae47-97afd8cb4809`), so a preview can
+never read or write real sessions. That database is empty until you apply the
+schema to it once:
+
+```bash
+npx wrangler d1 execute tapeflow-previews --remote --file=db/schema.sql
+```
+
+Deploy a preview (the name defaults to the current git branch, so pass one to be
+explicit), then delete it when you are done — Worker and deployments go, the
+database and its rows stay:
+
+```bash
+npm run build:web                     # previews serve dist/ exactly like production
+npx wrangler preview --name my-check  # prints the preview URL
+curl -s https://<printed-host>/api/health
+
+npx wrangler preview delete --name my-check
+```
+
+Use a fresh name per check (e.g. `preview-check-tapeflow`), and delete it
+afterwards so the account does not collect stale previews. Workers Builds also
+creates a preview per branch that is not `main`; those fail like any other build
+if the `previews` block ever loses its bindings.
+
 ## API
 
 All JSON, `Authorization: Bearer <token>` where a session is required. Errors are
