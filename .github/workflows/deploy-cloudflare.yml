@@ -3,6 +3,12 @@ name: Build and deploy to Cloudflare
 on:
   push:
     branches: [main]
+  # A pull request runs this workflow for its build only. The Cloudflare steps
+  # stay off unless the event is a push to main, so a PR can never deploy: the
+  # check it gets is "does the app still compile", which is the one thing a
+  # reviewer can rely on without an account.
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -31,6 +37,16 @@ jobs:
       - name: Build the Expo web app
         run: npm run build:web
 
+      # On a pull request the build above is the whole check, and the job ends
+      # here: nothing below can run without `ready`, which only the Cloudflare
+      # step sets, and that step does not run for a pull request.
+      - name: Report a pull request build
+        if: github.event_name == 'pull_request'
+        run: |
+          echo "### Build only" >> "$GITHUB_STEP_SUMMARY"
+          echo >> "$GITHUB_STEP_SUMMARY"
+          echo "The app built from this pull request. Nothing was deployed: deployment runs on pushes to main only." >> "$GITHUB_STEP_SUMMARY"
+
       # Nothing that needs a Cloudflare account happens until this step says so.
       # It runs after the build on purpose: until the account is connected this
       # workflow is still a build check, so it has to keep proving the app
@@ -41,6 +57,9 @@ jobs:
       #   fully configured        -> ready=true, the deploy steps run
       - name: Check Cloudflare configuration
         id: cloudflare
+        # Push to main (or a manual run) only. On a pull request this step is
+        # skipped, so `ready` stays empty and every deploy step below stays off.
+        if: github.event_name != 'pull_request'
         env:
           CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CF_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
