@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { View, Pressable, Text, StatusBar, Alert, Animated, PanResponder, Platform, useWindowDimensions, StyleSheet } from 'react-native';
+import { View, Pressable, Text, StatusBar, Alert, Animated, PanResponder, Platform, Linking, useWindowDimensions, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
@@ -23,6 +23,7 @@ import { ObsidianBackdrop, GlassSpecular, glassStroke, glassFill } from '../ui/g
 import WheelDisc from '../components/WheelDisc';
 import DiffopsLens from '../components/Deck/DiffopsLens';
 import { beatSeconds as lensBeatSeconds } from '../lib/lens';
+import { cardIdFromUrl, cardUrl, validCardId, arrivalOf, CARD_TIMEOUT_MS } from '../lib/cardLink';
 import { exportReel, canExport } from '../lib/audio/exportReel';
 import { rememberTakeAudio, hydrateTakeAudio } from '../lib/audio/takeStore';
 import { tapeTimeAt } from '../lib/audio/scrub';
@@ -175,6 +176,56 @@ export default function DeckScreen() {
   // One identity for the whole open lens: a callback rebuilt on every transport
   // tick would re-render it twenty times a second just to say "close".
   const closeDiffops = useCallback(() => setDiffops(false), []);
+  // The card this deck was opened with, and how that read ended. It is the one
+  // thing in the lens that comes from outside the tape, so it carries its own
+  // state: loading, the card, missing, refused, unavailable or no answer.
+  const [arrival, setArrival] = useState(null);
+  useEffect(() => {
+    let live = true;
+    let timer = 0;
+    const read = async () => {
+      let url = '';
+      try {
+        url = (await Linking.getInitialURL()) || '';
+      } catch (e) {
+        url = '';
+      }
+      const id = cardIdFromUrl(url);
+      if (!id) return;
+      // Opening with a card id is the one thing that shows the lens on arrival;
+      // without an id it stays off, as it always did.
+      Haptics.selectionAsync().catch(() => {});
+      setDiffops(true);
+      if (!validCardId(id)) {
+        setArrival({ id, state: 'invalid' });
+        return;
+      }
+      setArrival({ id, state: 'loading' });
+      const control = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      // A read that never lands says so: sitting on READING would be the panel
+      // looking healthy while it knows nothing.
+      timer = control ? setTimeout(() => control.abort(), CARD_TIMEOUT_MS) : 0;
+      try {
+        const res = await fetch(cardUrl(id), { signal: control ? control.signal : undefined });
+        let body = null;
+        try {
+          body = await res.json();
+        } catch (e) {
+          body = null;
+        }
+        if (live) setArrival(Object.assign({ id }, arrivalOf({ status: res.status, body })));
+      } catch (e) {
+        if (live) setArrival({ id, state: 'failed', detail: 'network' });
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+    };
+    read();
+    return () => {
+      live = false;
+      if (timer) clearTimeout(timer);
+    };
+  }, []);
   const [speed, setSpeed] = useState(1);
   const [semis, setSemis] = useState(0);
   // Each mode key cycles through its own states, exactly as the machine's do, and
@@ -1445,6 +1496,7 @@ export default function DeckScreen() {
                   loopOut={loopOut}
                   audioChecked={audioChecked}
                   takeReady={takeAudioReady}
+                  arrival={arrival}
                 />
               </View>
             ) : null}

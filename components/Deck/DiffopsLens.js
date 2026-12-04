@@ -23,6 +23,7 @@ import EngravedText from '../EngravedText';
 import { useTheme } from '../../ui/theme';
 import { glassStroke } from '../../ui/glass';
 import { evidenceCards, pulseGrid, takeRows } from '../../lib/lens';
+import { arrivalCard } from '../../lib/cardLink';
 
 const TABS = [
   { key: 'cards', label: 'CARDS' },
@@ -51,6 +52,9 @@ function DiffopsLens({
   loopOut = null,
   audioChecked = false,
   takeReady = null,
+  // The card the deck was opened with, or null. It is a read of the Worker, not
+  // evidence about the tape, so it sits above the cards and says its own state.
+  arrival = null,
 }) {
   const t = useTheme();
   const [tab, setTab] = useState('cards');
@@ -69,6 +73,10 @@ function DiffopsLens({
     [session, tracks, rows, pos, mode, bpm, semis, speed, tempoOn, loopIn, loopOut, audioChecked]
   );
   const grid = useMemo(() => pulseGrid({ tracks, pos: beatPos, bpm, columns: 12 }), [tracks, beatPos, bpm]);
+  const arrived = useMemo(() => (arrival ? arrivalCard(arrival) : null), [arrival]);
+  // The arriving card leads the strip, and is counted like the cards it leads:
+  // the panel says what it is showing rather than what it hoped to show.
+  const shown = arrived ? [arrived, ...cards] : cards;
 
   const pick = (key) => {
     Haptics.selectionAsync().catch(() => {});
@@ -80,7 +88,7 @@ function DiffopsLens({
       ? grid.sounding + '/' + grid.columns + ' BEATS SOUNDED'
       : tab === 'takes'
         ? rows.length + (rows.length === 1 ? ' TAKE' : ' TAKES')
-        : cards.length + ' CARDS';
+        : shown.length + ' CARDS';
 
   return (
     <View style={[s.wrap, { width, height, borderColor: glassStroke }]}>
@@ -121,8 +129,8 @@ function DiffopsLens({
 
       {tab === 'cards' ? (
         <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={s.cardStrip}>
-          {cards.map((c) => (
-            <View key={c.key} style={[s.card, { width: cardW, borderColor: c.tone === 'plain' ? 'rgba(255,255,255,0.12)' : toneColor(t, c.tone) }]}>
+          {shown.map((c) => (
+            <View key={c.key} style={[s.card, { width: c.full ? '100%' : cardW, borderColor: c.tone === 'plain' ? 'rgba(255,255,255,0.12)' : toneColor(t, c.tone) }]}>
               <View style={s.cardHead}>
                 <View style={[s.cardLamp, { backgroundColor: c.tone === 'plain' ? 'rgba(255,255,255,0.35)' : toneColor(t, c.tone) }]} />
                 <EngravedText size={8} color={toneColor(t, c.tone)}>{c.title}</EngravedText>
