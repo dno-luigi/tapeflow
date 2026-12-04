@@ -250,6 +250,30 @@ test('a take of transients keeps its level when its peaks have to come down', ()
   }
 });
 
+test('the limiter works in milliseconds, not in samples of an assumed rate', () => {
+  // The lookahead and the release are times: 1.33 ms and a quarter of a
+  // millisecond. A take at 8 kHz gets 11 samples of lookahead, not the 64 an
+  // assumed 48 kHz would give it, which would duck six times as long. Measured
+  // on this click take at +2 semitones: 95% of the level back with the take's
+  // own rate, 94% with 48 kHz's timing, 76% under the whole-take cap.
+  const clicks = new Float32Array(N);
+  let seed = 11;
+  for (let at = 0; at < N; at += SR / 4) {
+    for (let k = 0; k < SR * 0.08 && at + k < N; k += 1) {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      const tail = (seed / 2147483648) * 2 - 1;
+      clicks[at + k] = (k === 0 ? 1 : 0.3 * tail) * Math.exp(-k / (SR * 0.008));
+    }
+  }
+  const before = level(body(clicks));
+  const atRate = pitchShift([clicks], 2, SR)[0];
+  const at48 = pitchShift([clicks], 2, 48000)[0];
+  assert.ok(peak(atRate) <= 1 + 1e-6, 'peaked at ' + round3(peak(atRate)));
+  assert.ok(level(body(atRate)) / before > 0.9, 'came back at ' + round3(level(body(atRate))) + ' from ' + round3(before));
+  // The right timing is never the worse one.
+  assert.ok(level(body(atRate)) >= level(body(at48)) - before * 0.02, 'the 48 kHz timing did better: ' + round3(level(body(at48))));
+});
+
 test('silence stays silence, and nothing in is nothing out', () => {
   const silent = timeStretch([new Float32Array(400)], 2)[0];
   assert.equal(silent.length, 800);
