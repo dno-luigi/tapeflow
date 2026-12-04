@@ -23,5 +23,22 @@
       "database_name": "tapeflow",
       "database_id": "003baf0a-ff3f-4d1b-89ee-c75c50f1a31f"
     }
-  ]
+  ],
+
+  // Preview builds (Workers Builds runs `wrangler preview` for every branch
+  // that is not the production branch) need their own bindings, and refuse to
+  // run without this block: "Your Wrangler configuration is missing a
+  // `previews` block". That is why every pull request showed a failing Workers
+  // Builds check while main built fine. Previews get their own empty database
+  // rather than the production one, so a preview can never read or write the
+  // real sessions.
+  "previews": {
+    "d1_databases": [
+      {
+        "binding": "DB",
+        "database_name": "tapeflow-previews",
+        "database_id": "d80abfe9-4bca-47b6-ae47-97afd8cb4809"
+      }
+    ]
+  }
 }
