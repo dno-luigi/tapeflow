@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { View, Pressable, Text, StatusBar, Alert, Animated, PanResponder, Platform, useWindowDimensions, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
@@ -21,6 +21,8 @@ import { renderBounce } from '../lib/audio/bounce';
 import { takeAudioReady } from '../lib/audio/takeStore';
 import { ObsidianBackdrop, GlassSpecular, glassStroke, glassFill } from '../ui/glass';
 import WheelDisc from '../components/WheelDisc';
+import DiffopsLens from '../components/Deck/DiffopsLens';
+import { beatSeconds as lensBeatSeconds } from '../lib/lens';
 import { exportReel, canExport } from '../lib/audio/exportReel';
 import { rememberTakeAudio, hydrateTakeAudio } from '../lib/audio/takeStore';
 import { tapeTimeAt } from '../lib/audio/scrub';
@@ -85,7 +87,13 @@ export default function DeckScreen() {
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
   const current = sessions.find((s) => s.id === studio.currentSessionId) || null;
-  const tracks = [0, 1, 2, 3].map((i) => (current && current.tracks && current.tracks[i]) || { armed: false, takes: [] });
+  // The same four track slots until the session itself changes: a fresh array on
+  // every render re-ran everything that reads it, the diffops lens included,
+  // twenty times a second while the tape was rolling.
+  const tracks = useMemo(
+    () => [0, 1, 2, 3].map((i) => (current && current.tracks && current.tracks[i]) || { armed: false, takes: [] }),
+    [current]
+  );
   const cues = (current && current.cues) || [];
   const recorded = (current && current.duration) || 0;
   // A turn's worth of speed. The reference is one turn a second; the setting
@@ -143,6 +151,30 @@ export default function DeckScreen() {
   // The fader under the finger, before it is saved: a mix has to be heard while
   // it is being made, not only once the hand comes off.
   const [levelDrag, setLevelDrag] = useState(null);
+  // DIFFOPS: a lens on the face, opened by holding its key. Off until then, never
+  // written to storage, and never open on arrival. It reads the deck; it does not
+  // drive it — the transport, the wheel, the loop and the recorder are untouched
+  // while it is up, so the tape keeps playing and `lib/lens.js` only computes.
+  const [diffops, setDiffops] = useState(false);
+  const openDiffops = () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+    setDiffops(true);
+    flash('DIFFOPS · CARDS · PULSE · TAKES');
+  };
+  const pressDiffops = () => {
+    Haptics.selectionAsync().catch(() => {});
+    if (diffops) {
+      setDiffops(false);
+      flash('DIFFOPS OFF');
+      return;
+    }
+    // A tap never opens it: one deliberate hold is the way in, so a hand resting
+    // on the case cannot land inside the lens by accident.
+    flash('HOLD DIFFOPS TO OPEN');
+  };
+  // One identity for the whole open lens: a callback rebuilt on every transport
+  // tick would re-render it twenty times a second just to say "close".
+  const closeDiffops = useCallback(() => setDiffops(false), []);
   const [speed, setSpeed] = useState(1);
   const [semis, setSemis] = useState(0);
   // Each mode key cycles through its own states, exactly as the machine's do, and
@@ -1183,6 +1215,14 @@ export default function DeckScreen() {
     }
   };
 
+  // The lens is a readout, not a meter. Both of its time inputs are snapped here
+  // — half a second for the cards, one beat for the grid — so the tape rolling
+  // does not rebuild them every frame. They are plain numbers, so the memoised
+  // lens sits still until one actually moves.
+  const lensPos = Math.round(hud.pos * 2) / 2;
+  const lensBeat = lensBeatSeconds(bpm);
+  const lensBeatPos = Math.floor(hud.pos / lensBeat) * lensBeat;
+
   return (
     <View style={{ flex: 1, backgroundColor: t.bg }} {...swipe.panHandlers}>
       <StatusBar barStyle="light-content" translucent backgroundColor="transparent" />
@@ -1331,6 +1371,7 @@ export default function DeckScreen() {
 
         {/* The disc: the largest thing on the screen, because it is the instrument. */}
         <View style={s.wheelArea} onLayout={(e) => setDiscHeight(e.nativeEvent.layout.height || 0)}>
+          <View style={{ width: size, height: size }}>
           <View
             ref={wheelNode}
             onLayout={() => { wheelSize.current = size; measureWheel(); }}
@@ -1378,6 +1419,36 @@ export default function DeckScreen() {
               }}
             />
           </View>
+            {/* The lens is laid over the disc, not given a slice of the column:
+                it is a sibling inside the disc's own frame, so it centres on the
+                metal, the wheel keeps its size and keeps turning, the timeline
+                and the transport do not move a pixel, and the keys under the disc
+                stay where the hand left them. It takes its own touches only, so
+                the rim stays playable with the lens open. Closed, none of it is
+                in the tree and the face is exactly the face it was. */}
+            {diffops ? (
+              <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, s.lensLayer]}>
+                <DiffopsLens
+                  width={Math.max(210, Math.min(size - 40, W - 28))}
+                  height={Math.max(150, Math.min(Math.round(size * 0.72), 320))}
+                  onClose={closeDiffops}
+                  session={current}
+                  tracks={tracks}
+                  pos={lensPos}
+                  beatPos={lensBeatPos}
+                  mode={mode}
+                  bpm={bpm}
+                  semis={semis}
+                  speed={speed}
+                  tempoOn={tempoOn}
+                  loopIn={loopIn}
+                  loopOut={loopOut}
+                  audioChecked={audioChecked}
+                  takeReady={takeAudioReady}
+                />
+              </View>
+            ) : null}
+          </View>
           {/* The mode keys and the one ± pair, as they sit below the disc on the
               machine. The pair belongs to whichever mode is selected. */}
           <View style={s.functionRow}>
@@ -1405,6 +1476,21 @@ export default function DeckScreen() {
               active={loopMode !== 0}
               onPress={cycleLoop}
               accessibilityLabel={loopMode === 1 ? 'Loop: set the points' : loopMode === 2 ? 'Loop playing' : 'Loop off'}
+            />
+            {/* Held, not tapped, and lit while it is open: the lens is the one
+                control here that shows evidence rather than changing the tape. */}
+            <Knob
+              label="DIFFOPS"
+              size={34}
+              active={diffops}
+              onPress={pressDiffops}
+              onLongPress={openDiffops}
+              delayLongPress={500}
+              accessibilityLabel={
+                diffops
+                  ? 'Diffops open: cards, pulse grid and takes. Tap to close'
+                  : 'Diffops off. Hold to open the cards, the pulse grid and the takes'
+              }
             />
             </View>
             <Knob label="+" size={34} onPress={() => modeStep(1)} accessibilityLabel="Plus" />
@@ -1654,6 +1740,9 @@ const s = StyleSheet.create({
   onAir: { height: 34, marginTop: 6, marginHorizontal: 18, paddingHorizontal: 10, flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 8, borderWidth: 1, borderColor: glassStroke, backgroundColor: glassFill },
   onAirLamp: { width: 6, height: 6, borderRadius: 3 },
   wheelArea: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  // Absent from the flow: the disc's frame is what gets measured, so the layer
+  // covers that box and nothing else, and no size it takes moves anything.
+  lensLayer: { alignItems: 'center', justifyContent: 'center', zIndex: 6 },
   pointer: { position: 'absolute', top: -2, left: 0, right: 0, alignItems: 'center', zIndex: 4 },
 
   // alignSelf: the wheel area centres its children, and a centred row would shrink

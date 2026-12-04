@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <!-- A card is a viewer: it loads its own two files and nothing else. -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'"
+    />
+    <meta name="referrer" content="no-referrer" />
+    <title>TRNV card</title>
+    <link rel="stylesheet" href="./card.css" />
+  </head>
+  <body>
+    <main class="card" aria-label="TRNV card">
+      <header class="bar">
+        <span class="wordmark">TRNV</span>
+        <span class="lamp" id="led" data-led="off" role="img" aria-label="Status: off"></span>
+        <span class="tag">CARD</span>
+      </header>
+
+      <section class="body">
+        <div class="disc-wrap">
+          <span class="pointer" aria-hidden="true"></span>
+          <div
+            class="disc"
+            id="disc"
+            tabindex="0"
+            role="slider"
+            aria-label="Turn the disc"
+            aria-valuemin="0"
+            aria-valuemax="359"
+            aria-valuenow="0"
+            aria-valuetext="0 degrees"
+          >
+            <span class="grooves" aria-hidden="true"></span>
+            <span class="label" aria-hidden="true"></span>
+            <span class="spindle" aria-hidden="true"></span>
+            <span class="mark" aria-hidden="true"></span>
+          </div>
+        </div>
+
+        <div class="readout">
+          <p class="name" id="name" aria-live="polite">NO DECK ATTACHED</p>
+          <p class="line" id="line">This card shows the deck it is plugged into.</p>
+          <p class="count" id="count"></p>
+        </div>
+      </section>
+
+      <footer class="foot">
+        <span class="protocol" id="protocol">TRNV CARD · v1</span>
+        <span class="hint" id="hint">DRAG THE DISC</span>
+      </footer>
+    </main>
+    <script src="./card.js" type="module"></script>
+  </body>
+</html>

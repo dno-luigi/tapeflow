@@ -1,0 +1,314 @@
+/* The card's face.
+ *
+ * It is the deck seen through a keyhole: a dark plate, a wordmark, one lamp and
+ * a disc. Everything is sized in vmin/clamp so the same file holds up as a
+ * board card, a sidebar tile or a full-width embed, and nothing is loaded from
+ * anywhere else — a card that fetched a font or an icon would be a card that
+ * tells a third party when it is looked at.
+ */
+
+:root {
+  --bg: #07090d;
+  --plate-hi: #171a20;
+  --plate-mid: #101318;
+  --plate-lo: #0a0c10;
+  --text: #f2f5f9;
+  --muted: #8b95a7;
+  --hairline: rgba(255, 255, 255, 0.08);
+  --accent: #5b8cff;
+  --ok: #3dd68c;
+  --warn: #f5b84b;
+  --rec: #f4645c;
+  --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  padding: clamp(6px, 3vmin, 14px);
+  color: var(--text);
+  background:
+    radial-gradient(120% 90% at 50% 0%, #12151b 0%, #080a0e 55%, #050609 100%),
+    var(--bg);
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+  border: 1px solid var(--hairline);
+  border-radius: 16px;
+  background: linear-gradient(180deg, var(--plate-hi) 0%, var(--plate-mid) 42%, var(--plate-lo) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 12px 30px rgba(0, 0, 0, 0.55);
+}
+
+/* Brushed metal, at an opacity that reads as machining rather than as stripes. */
+.card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.45;
+  background: repeating-linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.022) 0 1px,
+    transparent 1px 3px
+  );
+}
+
+.bar {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.wordmark {
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.34em;
+  color: rgba(242, 245, 249, 0.9);
+}
+
+.lamp {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #2a2f38;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+  transition: background 0.18s ease, box-shadow 0.18s ease;
+}
+
+.lamp[data-led="idle"] {
+  background: rgba(242, 245, 249, 0.55);
+}
+
+.lamp[data-led="play"] {
+  background: var(--ok);
+  box-shadow: 0 0 8px rgba(61, 214, 140, 0.75);
+}
+
+.lamp[data-led="wind"] {
+  background: var(--warn);
+  box-shadow: 0 0 8px rgba(245, 184, 75, 0.7);
+}
+
+.lamp[data-led="rec"] {
+  background: var(--rec);
+  box-shadow: 0 0 9px rgba(244, 100, 92, 0.8);
+  animation: breathe 1.4s ease-in-out infinite;
+}
+
+.tag {
+  margin-left: auto;
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0.22em;
+  color: var(--muted);
+}
+
+.body {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: clamp(8px, 3vmin, 16px);
+  min-height: 0;
+  padding: clamp(8px, 3vmin, 14px);
+}
+
+/* ── The disc ───────────────────────────────────────────────────────────── */
+
+.disc-wrap {
+  position: relative;
+  flex: 0 0 auto;
+  width: clamp(62px, 26vmin, 104px);
+  aspect-ratio: 1;
+}
+
+.pointer {
+  position: absolute;
+  top: -2px;
+  left: 50%;
+  width: 0;
+  height: 0;
+  transform: translateX(-50%);
+  border-left: 4px solid transparent;
+  border-right: 4px solid transparent;
+  border-top: 6px solid rgba(91, 140, 255, 0.85);
+}
+
+.disc {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  cursor: grab;
+  touch-action: none;
+  transform: rotate(var(--angle, 0deg));
+  background: radial-gradient(circle at 38% 30%, #2a2e35 0%, #171a1f 45%, #0a0b0e 100%);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.1),
+    inset 0 2px 6px rgba(255, 255, 255, 0.05),
+    0 6px 16px rgba(0, 0, 0, 0.6);
+}
+
+.disc:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+body[data-pressed] .disc {
+  cursor: grabbing;
+}
+
+.grooves {
+  position: absolute;
+  inset: 8%;
+  border-radius: 50%;
+  background: repeating-radial-gradient(
+    circle at 50% 50%,
+    rgba(255, 255, 255, 0.055) 0 1px,
+    transparent 1px 4px
+  );
+}
+
+/* While the deck is playing, the grooves turn: the disc moves even when no hand
+ * is on it, which is the one thing a still picture of a wheel cannot say. */
+.card.is-playing .grooves {
+  animation: spin 9s linear infinite;
+}
+
+.label {
+  position: absolute;
+  inset: 34%;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: linear-gradient(160deg, #1d222b, #0c0e12);
+}
+
+.spindle {
+  position: absolute;
+  inset: 47%;
+  border-radius: 50%;
+  background: #05060a;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16);
+}
+
+.mark {
+  position: absolute;
+  top: 6%;
+  left: 50%;
+  width: 2px;
+  height: 14%;
+  transform: translateX(-50%);
+  border-radius: 1px;
+  background: rgba(242, 245, 249, 0.5);
+}
+
+/* ── What the card says ─────────────────────────────────────────────────── */
+
+.readout {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.name {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  font-size: clamp(13px, 3.4vmin, 17px);
+  font-weight: 650;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  color: var(--text);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.line {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  font-size: clamp(10px, 2.4vmin, 12px);
+  line-height: 1.35;
+  color: var(--muted);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.count {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 1.2;
+  letter-spacing: 0.06em;
+  color: rgba(139, 149, 167, 0.85);
+}
+
+.count:empty {
+  display: none;
+}
+
+.foot {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border-top: 1px solid var(--hairline);
+  font-size: 9px;
+  line-height: 1;
+  letter-spacing: 0.2em;
+  color: rgba(139, 149, 167, 0.75);
+}
+
+/* A short card drops the disc rather than cropping it: the words are the part
+ * that has to survive. */
+@media (max-height: 190px) {
+  .disc-wrap {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card.is-playing .grooves,
+  .lamp[data-led="rec"] {
+    animation: none;
+  }
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes breathe {
+  50% {
+    opacity: 0.35;
+  }
+}

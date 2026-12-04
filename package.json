@@ -10,7 +10,7 @@
     "ios": "expo start --ios",
     "web": "npm run stamp && expo start --web",
     "build": "npm run build:web",
-    "build:web": "npm run stamp && expo export --platform web --output-dir dist",
+    "build:web": "npm run stamp && expo export --platform web --output-dir dist && node scripts/copy-card.mjs",
     "worker:dev": "wrangler dev",
     "preview": "npm run build:web && wrangler dev",
     "test": "node --test test/",

@@ -13,6 +13,7 @@ is doing** — the second face is never hidden knowledge.
 |---------|---------------|------|--------|
 | TEMPO | tempo on/off, ± sets BPM | record length in bars | owner |
 | TRACK / TAPE boxes | select and arm a track | open that track's takes | agent |
+| DIFFOPS | close the lens (when open) | open the cards, the pulse grid and the takes | user |
 
 The screen-reader hint on each control speaks the held function, so the rule holds
 without sight (`docs/accessibility.md`).
