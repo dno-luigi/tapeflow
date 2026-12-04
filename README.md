@@ -144,3 +144,5 @@ the token, never from the request body.
   confirmations and errors were silent in a browser. `ui/native-shim.js` now maps
   them to the browser's `alert`/`confirm`, which is what makes "Delete session",
   sign-out and record failures visible on the web.
+
+<!-- preview build probe: remove -->
