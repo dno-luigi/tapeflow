@@ -21,6 +21,7 @@ import { renderBounce } from '../lib/audio/bounce';
 import { takeAudioReady } from '../lib/audio/takeStore';
 import { ObsidianBackdrop, GlassSpecular, glassStroke, glassFill } from '../ui/glass';
 import WheelDisc from '../components/WheelDisc';
+import DiffopsLens from '../components/Deck/DiffopsLens';
 import { exportReel, canExport } from '../lib/audio/exportReel';
 import { rememberTakeAudio, hydrateTakeAudio } from '../lib/audio/takeStore';
 import { tapeTimeAt } from '../lib/audio/scrub';
@@ -143,6 +144,27 @@ export default function DeckScreen() {
   // The fader under the finger, before it is saved: a mix has to be heard while
   // it is being made, not only once the hand comes off.
   const [levelDrag, setLevelDrag] = useState(null);
+  // DIFFOPS: a lens on the face, opened by holding its key. Off until then, never
+  // written to storage, and never open on arrival. It reads the deck; it does not
+  // drive it — the transport, the wheel, the loop and the recorder are untouched
+  // while it is up, so the tape keeps playing and `lib/lens.js` only computes.
+  const [diffops, setDiffops] = useState(false);
+  const openDiffops = () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+    setDiffops(true);
+    flash('DIFFOPS · CARDS · PULSE · TAKES');
+  };
+  const pressDiffops = () => {
+    Haptics.selectionAsync().catch(() => {});
+    if (diffops) {
+      setDiffops(false);
+      flash('DIFFOPS OFF');
+      return;
+    }
+    // A tap never opens it: one deliberate hold is the way in, so a hand resting
+    // on the case cannot land inside the lens by accident.
+    flash('HOLD DIFFOPS TO OPEN');
+  };
   const [speed, setSpeed] = useState(1);
   const [semis, setSemis] = useState(0);
   // Each mode key cycles through its own states, exactly as the machine's do, and
@@ -1406,6 +1428,21 @@ export default function DeckScreen() {
               onPress={cycleLoop}
               accessibilityLabel={loopMode === 1 ? 'Loop: set the points' : loopMode === 2 ? 'Loop playing' : 'Loop off'}
             />
+            {/* Held, not tapped, and lit while it is open: the lens is the one
+                control here that shows evidence rather than changing the tape. */}
+            <Knob
+              label="DIFFOPS"
+              size={34}
+              active={diffops}
+              onPress={pressDiffops}
+              onLongPress={openDiffops}
+              delayLongPress={500}
+              accessibilityLabel={
+                diffops
+                  ? 'Diffops open: cards, pulse grid and takes. Tap to close'
+                  : 'Diffops off. Hold to open the cards, the pulse grid and the takes'
+              }
+            />
             </View>
             <Knob label="+" size={34} onPress={() => modeStep(1)} accessibilityLabel="Plus" />
           </View>
@@ -1564,6 +1601,29 @@ export default function DeckScreen() {
             <Text style={[t.font.caption, { color: t.textMuted, fontSize: 10, lineHeight: 13 }]}>CUE</Text>
           </Pressable>
         </View>
+
+        {/* The lens sits above the transport and takes its height from the face, so
+            the keys stay where the hand expects them and the deck keeps playing
+            underneath. Closed, it is not in the tree at all: the face is exactly
+            the face it was. */}
+        {diffops ? (
+          <DiffopsLens
+            height={Math.min(200, Math.max(120, Math.round(H * 0.27)))}
+            onClose={() => setDiffops(false)}
+            session={current}
+            tracks={tracks}
+            pos={hud.pos}
+            mode={mode}
+            bpm={bpm}
+            semis={semis}
+            speed={speed}
+            tempoOn={tempoOn}
+            loopIn={loopIn}
+            loopOut={loopOut}
+            audioChecked={audioChecked}
+            takeReady={takeAudioReady}
+          />
+        ) : null}
 
         {/* Transport: the two wind keys hold the ends of the row and the capture
             keys sit between them, the way − and + hold the ends of the mode row.

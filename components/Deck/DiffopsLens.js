@@ -1,0 +1,227 @@
+// The DIFFOPS lens.
+//
+// One hold on the DIFFOPS key draws this at the bottom of the face: the evidence
+// cards, the pulse grid and the takes. It is a lens, not a screen and not a
+// modal — the deck stays mounted underneath it, the tape keeps playing, and with
+// the lens closed nothing of it exists in the tree at all.
+//
+// The three panes are the positions of one switch: CARDS · PULSE · TAKES. They
+// are only reachable from inside it, and it is never open on arrival.
+import React, { useMemo, useState } from 'react';
+import { View, Pressable, ScrollView, Text, StyleSheet } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import * as Haptics from 'expo-haptics';
+import EngravedText from '../EngravedText';
+import { useTheme } from '../../ui/theme';
+import { glassFill, glassStroke } from '../../ui/glass';
+import { evidenceCards, pulseGrid, takeRows } from '../../lib/lens';
+
+const TABS = [
+  { key: 'cards', label: 'CARDS' },
+  { key: 'pulse', label: 'PULSE' },
+  { key: 'takes', label: 'TAKES' },
+];
+
+const toneColor = (t, tone) => (tone === 'hot' ? t.danger : tone === 'warn' ? t.warning : tone === 'quiet' ? t.textMuted : t.text);
+
+export default function DiffopsLens({
+  height = 180,
+  onClose,
+  tracks = [],
+  session = null,
+  pos = 0,
+  mode = 'stop',
+  bpm = 96,
+  semis = 0,
+  speed = 1,
+  tempoOn = false,
+  loopIn = null,
+  loopOut = null,
+  audioChecked = false,
+  takeReady = null,
+}) {
+  const t = useTheme();
+  const [tab, setTab] = useState('cards');
+
+  const cards = useMemo(
+    () => evidenceCards({ session, tracks, pos, mode, bpm, semis, speed, tempoOn, loopIn, loopOut, audioChecked, takeReady }),
+    [session, tracks, pos, mode, bpm, semis, speed, tempoOn, loopIn, loopOut, audioChecked, takeReady]
+  );
+  const grid = useMemo(() => pulseGrid({ tracks, pos, bpm, columns: 12 }), [tracks, pos, bpm]);
+  const rows = useMemo(() => takeRows({ tracks, audioChecked, takeReady }), [tracks, audioChecked, takeReady]);
+
+  const pick = (key) => {
+    Haptics.selectionAsync().catch(() => {});
+    setTab(key);
+  };
+
+  const headLine =
+    tab === 'pulse'
+      ? grid.sounding + '/' + grid.columns + ' BEATS SOUNDED'
+      : tab === 'takes'
+        ? rows.length + (rows.length === 1 ? ' TAKE' : ' TAKES')
+        : cards.length + ' CARDS';
+
+  return (
+    <View style={[s.wrap, { height, borderColor: glassStroke, backgroundColor: glassFill }]}>
+      {/* The switch: one lamp, one word, three positions. */}
+      <View style={s.head}>
+        <View style={[s.lamp, { backgroundColor: t.accent, shadowColor: t.accent }]} />
+        <EngravedText size={8} color={t.text}>DIFFOPS</EngravedText>
+        <View style={s.tabs}>
+          {TABS.map((x) => {
+            const on = tab === x.key;
+            return (
+              <Pressable
+                key={x.key}
+                onPress={() => pick(x.key)}
+                hitSlop={6}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: on }}
+                accessibilityLabel={'Diffops ' + x.label.toLowerCase()}
+                style={[s.tab, { borderColor: on ? t.accent : 'rgba(255,255,255,0.14)', backgroundColor: on ? t.accent : 'transparent' }]}
+              >
+                <Text
+                  style={[
+                    t.font.caption,
+                    { fontSize: 8, lineHeight: 11, letterSpacing: 1, textTransform: 'uppercase', color: on ? t.onAccent : t.textMuted },
+                  ]}
+                >
+                  {x.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+        <EngravedText size={7} color={t.textMuted}>{headLine}</EngravedText>
+        <Pressable onPress={onClose} hitSlop={10} accessibilityRole="button" accessibilityLabel="Close diffops" style={s.close}>
+          <Ionicons name="close" size={13} color={t.textMuted} />
+        </Pressable>
+      </View>
+
+      {tab === 'cards' ? (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.cardStrip}>
+          {cards.map((c) => (
+            <View key={c.key} style={[s.card, { borderColor: c.tone === 'plain' ? 'rgba(255,255,255,0.12)' : toneColor(t, c.tone) }]}>
+              <View style={s.cardHead}>
+                <View style={[s.cardLamp, { backgroundColor: c.tone === 'plain' ? 'rgba(255,255,255,0.35)' : toneColor(t, c.tone) }]} />
+                <EngravedText size={8} color={toneColor(t, c.tone)}>{c.title}</EngravedText>
+              </View>
+              {c.rows.map((r, i) => (
+                <EngravedText
+                  key={i}
+                  size={8}
+                  numberOfLines={2}
+                  color={r.tone ? toneColor(t, r.tone) : t.text}
+                  style={s.cardRow}
+                >
+                  {r.text}
+                </EngravedText>
+              ))}
+            </View>
+          ))}
+        </ScrollView>
+      ) : null}
+
+      {tab === 'pulse' ? (
+        <View style={s.pulse}>
+          {[0, 1, 2, 3].map((i) => (
+            <View key={i} style={s.pulseRow}>
+              <EngravedText size={7} color={t.textMuted} style={s.pulseLabel}>{'0' + (i + 1)}</EngravedText>
+              {grid.rows[i].map((v, c) => (
+                <View
+                  key={c}
+                  style={[
+                    s.cell,
+                    {
+                      backgroundColor: v === 1 ? t.accent : v > 0 ? 'rgba(255,255,255,0.28)' : 'rgba(255,255,255,0.07)',
+                      borderColor: c === grid.columns - 1 ? t.text : 'transparent',
+                    },
+                  ]}
+                />
+              ))}
+            </View>
+          ))}
+          <EngravedText size={8} color={t.textMuted} style={s.pulseFoot}>
+            {(grid.atHead.length
+              ? 'TRK ' + grid.atHead.map((i) => '0' + (i + 1)).join(' + ') + ' AT THE HEAD'
+              : 'SILENCE AT THE HEAD') + ' · ONE CELL PER BEAT'}
+          </EngravedText>
+          <EngravedText size={7} color={'rgba(255,255,255,0.3)'} style={s.pulseFoot}>
+            NOTICES ONLY · NO VERDICT
+          </EngravedText>
+        </View>
+      ) : null}
+
+      {tab === 'takes' ? (
+        <ScrollView contentContainerStyle={s.takeStrip} showsVerticalScrollIndicator={false}>
+          {rows.length === 0 ? (
+            <EngravedText size={9} color={t.textMuted} style={{ paddingVertical: 8 }}>NO TAKES ON THE TAPE YET</EngravedText>
+          ) : (
+            rows.map((r) => (
+              <View key={r.key} style={[s.takeRow, { borderLeftColor: r.active ? t.accent : 'rgba(255,255,255,0.10)' }]}>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <EngravedText size={9} color={r.flagged ? t.warning : t.text} numberOfLines={1}>
+                    {'TRK 0' + (r.track + 1) + ' · TAKE ' + r.n}
+                  </EngravedText>
+                  <EngravedText size={7} color={t.textMuted} numberOfLines={1}>{r.span}</EngravedText>
+                </View>
+                <EngravedText
+                  size={7}
+                  color={r.status === 'ACTIVE' ? t.accent : r.flagged ? t.warning : t.textMuted}
+                >
+                  {r.status}
+                </EngravedText>
+              </View>
+            ))
+          )}
+        </ScrollView>
+      ) : null}
+    </View>
+  );
+}
+
+const s = StyleSheet.create({
+  wrap: {
+    marginHorizontal: 14,
+    marginTop: 4,
+    borderRadius: 10,
+    borderWidth: 1,
+    overflow: 'hidden',
+  },
+  head: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 8, height: 26 },
+  lamp: { width: 5, height: 5, borderRadius: 3, shadowOpacity: 0.9, shadowRadius: 5, shadowOffset: { width: 0, height: 0 } },
+  tabs: { flexDirection: 'row', gap: 4, flex: 1 },
+  tab: { minHeight: 18, paddingHorizontal: 6, borderRadius: 3, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  close: { width: 22, height: 22, alignItems: 'center', justifyContent: 'center' },
+
+  cardStrip: { paddingHorizontal: 8, paddingBottom: 8, gap: 6 },
+  card: {
+    width: 168,
+    borderRadius: 7,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+    backgroundColor: 'rgba(255,255,255,0.03)',
+  },
+  cardHead: { flexDirection: 'row', alignItems: 'center', gap: 5, marginBottom: 4 },
+  cardLamp: { width: 4, height: 4, borderRadius: 2 },
+  cardRow: { marginTop: 2 },
+
+  pulse: { flex: 1, paddingHorizontal: 10, paddingBottom: 6, justifyContent: 'center' },
+  pulseRow: { flexDirection: 'row', alignItems: 'center', gap: 3, marginBottom: 3 },
+  pulseLabel: { width: 22 },
+  cell: { flex: 1, height: 9, borderRadius: 1, borderWidth: 1 },
+  pulseFoot: { marginTop: 3 },
+
+  takeStrip: { paddingHorizontal: 8, paddingBottom: 8 },
+  takeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingVertical: 4,
+    paddingLeft: 6,
+    borderLeftWidth: 2,
+    marginBottom: 2,
+  },
+});
