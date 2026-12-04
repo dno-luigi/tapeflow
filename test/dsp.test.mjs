@@ -85,6 +85,21 @@ test('the level comes back within a tenth, and the ends are where it is loosest'
   assert.ok(Math.abs(level(out, out.length - 800) - before) / before < 0.1, 'the tail faded past a tenth');
 });
 
+test('a key change comes back at the level it went in at', () => {
+  const before = level(tone());
+  // Measured before the fix: +12 was 15% quieter over the whole take, and one
+  // section was 49% down where the overlap of copies cancelled most.
+  for (const semis of [1, 5, 12, -1, -12]) {
+    const out = pitchShift([tone()], semis)[0];
+    const after = level(out);
+    assert.ok(Math.abs(after - before) / before < 0.02, 'key ' + semis + ' level moved: ' + round3(after) + ' from ' + round3(before));
+  }
+  // Silence has no level to match, and must not be raised.
+  assert.equal(level(pitchShift([new Float32Array(400)], 12)[0]), 0);
+  // The take inside a key change still moves: measured, sections range from
+  // 0.26 to 0.42 of 0.35 where the copies cancel, which one gain does not fix.
+});
+
 test('silence stays silence, and nothing in is nothing out', () => {
   const silent = timeStretch([new Float32Array(400)], 2)[0];
   assert.equal(silent.length, 800);
