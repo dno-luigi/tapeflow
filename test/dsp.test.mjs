@@ -254,6 +254,36 @@ test('the same take renders the same samples, and the input is not touched', () 
   assert.deepEqual(Array.from(source), Array.from(copy), 'the input was rewritten');
 });
 
+test('a take whose left channel is silent is still stretched on its right', () => {
+  // A one-sided cable or a muted side leaves channels[0] empty. Reading only
+  // that channel finds no pitch and no alignment, so the windows land wherever
+  // the clock says: measured, the right side swung 0.305 to 0.457 section by
+  // section at +5 semitones and its end was not released (0.194 in the last
+  // 256 samples). Mixed down, the same take stays at 0.353 to 0.354.
+  const left = new Float32Array(N);
+  const right = tone(220);
+  const before = level(body(right));
+  for (const semis of [12, 5, -12]) {
+    const out = pitchShift([left, right], semis);
+    assert.equal(out.length, 2);
+    assert.equal(peak(out[0]), 0, 'the silent side picked up audio at ' + semis);
+    const after = level(body(out[1]));
+    assert.ok(Math.abs(after - before) / before < 0.02, 'the right side came back at ' + round3(after) + ' from ' + round3(before));
+    sections(body(out[1]), 10).forEach((part, i) => {
+      const v = level(part);
+      assert.ok(Math.abs(v - before) / before < 0.05, 'right side section ' + i + ' at ' + semis + ' is ' + round3(v));
+    });
+    if (semis > 0) {
+      // Upwards the analysis runs out before the output does, so the end is a
+      // release; downwards the take's own tail is still there to the end.
+      assert.ok(level(out[1], out[1].length - 64) < before * 0.2, 'the end was not released at ' + semis);
+    }
+  }
+  const stretched = timeStretch([left, tone(220)], 2);
+  assert.ok(Math.abs(level(body(stretched[1])) - before) / before < 0.02, 'a silent side threw the stretch level off');
+  assert.equal(peak(stretched[0]), 0);
+});
+
 test('two channels stay two channels of the same length', () => {
   const left = tone(220);
   const right = tone(330);
