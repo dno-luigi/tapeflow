@@ -1,19 +1,27 @@
 // The DIFFOPS lens.
 //
-// One hold on the DIFFOPS key draws this at the bottom of the face: the evidence
+// One hold on the DIFFOPS key draws this where the disc sits: the evidence
 // cards, the pulse grid and the takes. It is a lens, not a screen and not a
-// modal — the deck stays mounted underneath it, the tape keeps playing, and with
-// the lens closed nothing of it exists in the tree at all.
+// modal — the deck stays mounted around it, the tape keeps playing, and with the
+// lens closed nothing of it exists in the tree at all.
+//
+// It takes the disc's exact box rather than its own slice of the column, so the
+// wheel is not squeezed, the timeline and the transport do not move, and the
+// keys under the disc stay where the hand left them.
 //
 // The three panes are the positions of one switch: CARDS · PULSE · TAKES. They
-// are only reachable from inside it, and it is never open on arrival.
+// are never open on arrival.
+//
+// Everything is memoised on snapped inputs: the deck re-renders twenty times a
+// second while the tape runs, and a readout has no business rebuilding at that
+// rate. The grid steps once per beat; the cards twice a second.
 import React, { useMemo, useState } from 'react';
 import { View, Pressable, ScrollView, Text, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import EngravedText from '../EngravedText';
 import { useTheme } from '../../ui/theme';
-import { glassFill, glassStroke } from '../../ui/glass';
+import { glassStroke } from '../../ui/glass';
 import { evidenceCards, pulseGrid, takeRows } from '../../lib/lens';
 
 const TABS = [
@@ -24,12 +32,16 @@ const TABS = [
 
 const toneColor = (t, tone) => (tone === 'hot' ? t.danger : tone === 'warn' ? t.warning : tone === 'quiet' ? t.textMuted : t.text);
 
-export default function DiffopsLens({
-  height = 180,
+function DiffopsLens({
+  width = 300,
+  height = 300,
   onClose,
   tracks = [],
   session = null,
+  // `pos` is snapped to half a second and `beatPos` to the beat by the deck, so
+  // these are stable numbers rather than a value that changes every frame.
   pos = 0,
+  beatPos = 0,
   mode = 'stop',
   bpm = 96,
   semis = 0,
@@ -43,12 +55,20 @@ export default function DiffopsLens({
   const t = useTheme();
   const [tab, setTab] = useState('cards');
 
-  const cards = useMemo(
-    () => evidenceCards({ session, tracks, pos, mode, bpm, semis, speed, tempoOn, loopIn, loopOut, audioChecked, takeReady }),
-    [session, tracks, pos, mode, bpm, semis, speed, tempoOn, loopIn, loopOut, audioChecked, takeReady]
-  );
-  const grid = useMemo(() => pulseGrid({ tracks, pos, bpm, columns: 12 }), [tracks, pos, bpm]);
+  // Two cards across the box it inherited from the disc: the whole card has to
+  // read without a sideways swipe on a phone. The 22 is the box's own padding and
+  // the gap between the pair, and the last 2 is the pair's borders — without it
+  // the two came 2px over and the strip fell back to one card per row.
+  const cardW = Math.max(120, Math.floor((width - 22) / 2) - 1);
+
+  // The take list is shared by two panes, so it is built once per take change —
+  // not once per pane per frame.
   const rows = useMemo(() => takeRows({ tracks, audioChecked, takeReady }), [tracks, audioChecked, takeReady]);
+  const cards = useMemo(
+    () => evidenceCards({ session, tracks, rows, pos, mode, bpm, semis, speed, tempoOn, loopIn, loopOut, audioChecked }),
+    [session, tracks, rows, pos, mode, bpm, semis, speed, tempoOn, loopIn, loopOut, audioChecked]
+  );
+  const grid = useMemo(() => pulseGrid({ tracks, pos: beatPos, bpm, columns: 12 }), [tracks, beatPos, bpm]);
 
   const pick = (key) => {
     Haptics.selectionAsync().catch(() => {});
@@ -63,7 +83,7 @@ export default function DiffopsLens({
         : cards.length + ' CARDS';
 
   return (
-    <View style={[s.wrap, { height, borderColor: glassStroke, backgroundColor: glassFill }]}>
+    <View style={[s.wrap, { width, height, borderColor: glassStroke }]}>
       {/* The switch: one lamp, one word, three positions. */}
       <View style={s.head}>
         <View style={[s.lamp, { backgroundColor: t.accent, shadowColor: t.accent }]} />
@@ -100,9 +120,9 @@ export default function DiffopsLens({
       </View>
 
       {tab === 'cards' ? (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.cardStrip}>
+        <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={s.cardStrip}>
           {cards.map((c) => (
-            <View key={c.key} style={[s.card, { borderColor: c.tone === 'plain' ? 'rgba(255,255,255,0.12)' : toneColor(t, c.tone) }]}>
+            <View key={c.key} style={[s.card, { width: cardW, borderColor: c.tone === 'plain' ? 'rgba(255,255,255,0.12)' : toneColor(t, c.tone) }]}>
               <View style={s.cardHead}>
                 <View style={[s.cardLamp, { backgroundColor: c.tone === 'plain' ? 'rgba(255,255,255,0.35)' : toneColor(t, c.tone) }]} />
                 <EngravedText size={8} color={toneColor(t, c.tone)}>{c.title}</EngravedText>
@@ -181,13 +201,18 @@ export default function DiffopsLens({
   );
 }
 
+// The deck re-renders on every transport tick. With every prop either stable or
+// snapped, this memo keeps the lens out of that loop entirely.
+export default React.memo(DiffopsLens);
+
 const s = StyleSheet.create({
   wrap: {
-    marginHorizontal: 14,
-    marginTop: 4,
-    borderRadius: 10,
+    borderRadius: 12,
     borderWidth: 1,
     overflow: 'hidden',
+    // Solid, not glass: this sits over a turned metal face that is still turning.
+    // A translucent panel would let the rim and the grip band read through the text.
+    backgroundColor: '#0B0D11',
   },
   head: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 8, height: 26 },
   lamp: { width: 5, height: 5, borderRadius: 3, shadowOpacity: 0.9, shadowRadius: 5, shadowOffset: { width: 0, height: 0 } },
@@ -195,9 +220,8 @@ const s = StyleSheet.create({
   tab: { minHeight: 18, paddingHorizontal: 6, borderRadius: 3, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   close: { width: 22, height: 22, alignItems: 'center', justifyContent: 'center' },
 
-  cardStrip: { paddingHorizontal: 8, paddingBottom: 8, gap: 6 },
+  cardStrip: { flexDirection: 'row', flexWrap: 'wrap', flexGrow: 1, alignContent: 'center', paddingHorizontal: 8, paddingVertical: 6, gap: 6 },
   card: {
-    width: 168,
     borderRadius: 7,
     borderWidth: StyleSheet.hairlineWidth,
     paddingHorizontal: 8,
@@ -209,10 +233,10 @@ const s = StyleSheet.create({
   cardRow: { marginTop: 2 },
 
   pulse: { flex: 1, paddingHorizontal: 10, paddingBottom: 6, justifyContent: 'center' },
-  pulseRow: { flexDirection: 'row', alignItems: 'center', gap: 3, marginBottom: 3 },
+  pulseRow: { flexDirection: 'row', alignItems: 'center', gap: 3, marginBottom: 4 },
   pulseLabel: { width: 22 },
-  cell: { flex: 1, height: 9, borderRadius: 1, borderWidth: 1 },
-  pulseFoot: { marginTop: 3 },
+  cell: { flex: 1, height: 12, borderRadius: 2, borderWidth: 1 },
+  pulseFoot: { marginTop: 4 },
 
   takeStrip: { paddingHorizontal: 8, paddingBottom: 8 },
   takeRow: {
