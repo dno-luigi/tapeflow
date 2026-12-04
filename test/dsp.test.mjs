@@ -209,16 +209,44 @@ test('a music-like take keeps its level: chords, noise and transients', () => {
   }
 });
 
-test('a take that already peaks at full scale does not clip', () => {
-  // Measured: a take that peaks at 0.999 comes back at 1, and its level comes
-  // back 7.6% lower (0.652 against 0.706). The cap gives up level rather than
-  // the take; nothing ever comes back above full scale.
+test('a take that already peaks at full scale does not clip and keeps its level', () => {
+  // Measured: a take that peaks at 0.999 comes back at 0.99, and its level is
+  // 0.9% lower (0.700 against 0.706). Scaling the whole take down to its peak,
+  // which is what the level stage used to do, gave up 7.6% instead.
   const hot = new Float32Array(N);
   for (let i = 0; i < N; i += 1) hot[i] = 0.999 * Math.sin((2 * Math.PI * 220 * i) / SR);
   for (const semis of [1, 5, 12, -12]) {
     const out = pitchShift([hot], semis)[0];
     assert.ok(peak(out) <= 1 + 1e-6, 'key ' + semis + ' peaked at ' + round3(peak(out)));
-    assert.ok(level(out) <= level(hot) + 1e-6, 'key ' + semis + ' came back louder than the take');
+    assert.ok(Math.abs(level(body(out)) - level(body(hot))) / level(body(hot)) < 0.02, 'key ' + semis + ' lost its level: ' + round3(level(body(out))));
+    // Nothing is flat-topped: only the samples nearest each peak are turned down.
+    let flat = 0;
+    for (let i = 0; i < out.length; i += 1) if (Math.abs(out[i]) >= 0.989) flat += 1;
+    assert.ok(flat / out.length < 0.1, 'key ' + semis + ' has ' + flat + ' samples pinned at the limit');
+  }
+});
+
+test('a take of transients keeps its level when its peaks have to come down', () => {
+  // A click train is the material the whole-take cap failed: its level lives in
+  // the tails while its full-scale impulses set the peak, so scaling the take to
+  // the peak threw away 26% of it at +12 and left the peaks at full scale
+  // anyway. Measured here: level within 2%, peak at 0.99, five samples at the
+  // limit out of 16000.
+  const clicks = new Float32Array(N);
+  let seed = 5;
+  for (let at = 0; at < N; at += 3000) {
+    for (let k = 0; k < 1200 && at + k < N; k += 1) {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      const tail = (seed / 2147483648) * 2 - 1;
+      clicks[at + k] = (k === 0 ? 1 : 0.35 * tail) * Math.exp(-k / 400);
+    }
+  }
+  const before = level(body(clicks));
+  for (const semis of [12, 5, -12]) {
+    const out = pitchShift([clicks], semis)[0];
+    assert.ok(peak(out) <= 1 + 1e-6, 'key ' + semis + ' peaked at ' + round3(peak(out)));
+    const after = level(body(out));
+    assert.ok(Math.abs(after - before) / before < 0.02, 'clicks at ' + semis + ' came back at ' + round3(after) + ' from ' + round3(before));
   }
 });
 
