@@ -1,0 +1,128 @@
+// The speed changer, run without a browser.
+//
+// lib/audio/dsp.js is the claim the deck's key and speed controls make: a tape
+// changes both together, a resample does the same, and the stretch is what
+// changes one without the other. Nothing here reads a microphone or a file — the
+// claims are measured on a tone and a click train, so a regression is a number
+// rather than a listen.
+//
+// The one thing this file does NOT test is quality, because there is no
+// instrument for it: the tree has no FFT, no spectrum and no null test. So the
+// riskiest thing a stretch can be asked here is "the level and the pitch are
+// still where they were", which is a measurement, not a verdict.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { resample, timeStretch, pitchShift } from '../lib/audio/dsp.js';
+
+const SR = 8000;
+const N = 4000;
+
+const tone = (hz = 220, n = N) => {
+  const out = new Float32Array(n);
+  for (let i = 0; i < n; i += 1) out[i] = 0.5 * Math.sin((2 * Math.PI * hz * i) / SR);
+  return out;
+};
+// Zero crossings a second is the pitch, measured: a stretch must leave it where
+// it was, a resample must move it by the ratio.
+const crossings = (x) => {
+  let n = 0;
+  for (let i = 1; i < x.length; i += 1) if (x[i - 1] < 0 !== x[i] < 0) n += 1;
+  return Math.round(n / (x.length / SR));
+};
+const level = (x, from = 0, to = x.length) => {
+  let sum = 0;
+  let n = 0;
+  for (let i = from; i < to; i += 1) {
+    sum += x[i] * x[i];
+    n += 1;
+  }
+  return Math.sqrt(sum / Math.max(1, n));
+};
+const round3 = (v) => Math.round(v * 1000) / 1000;
+
+test('a stretch of 2 is twice as long, and a stretch of a half is half', () => {
+  assert.equal(timeStretch([tone()], 2)[0].length, N * 2);
+  assert.equal(timeStretch([tone()], 0.5)[0].length, N / 2);
+  assert.equal(timeStretch([tone()], 1)[0].length, N);
+});
+
+test('a stretch moves the length and leaves the pitch', () => {
+  const out = timeStretch([tone()], 2)[0];
+  assert.equal(out.length, N * 2);
+  // 220 Hz is 440 crossings a second, stretched or not.
+  assert.ok(Math.abs(crossings(out) - 440) <= 4, 'pitch moved: ' + crossings(out));
+});
+
+test('a resample moves the pitch and the length together', () => {
+  const out = resample([tone()], 2)[0];
+  assert.equal(out.length, N / 2);
+  // Twice as fast is an octave up: 440 Hz is 880 crossings a second.
+  assert.ok(Math.abs(crossings(out) - 880) <= 8, 'pitch did not follow the speed: ' + crossings(out));
+});
+
+test('the key moves by the semitones and the length stays exactly where it was', () => {
+  const up = pitchShift([tone()], 12)[0];
+  assert.equal(up.length, N, 'an octave up changed the length');
+  assert.ok(Math.abs(crossings(up) - 880) <= 8, 'an octave up did not double the pitch: ' + crossings(up));
+  // The drift was here: +1 to +12 came back one sample short.
+  for (const semis of [1, 3, 5, 7, 12, -12]) {
+    assert.equal(pitchShift([tone()], semis)[0].length, N, 'pitch ' + semis + ' changed the length');
+  }
+  // No key change is the take itself, not a copy of it.
+  const unchanged = [tone()];
+  assert.equal(pitchShift(unchanged, 0), unchanged);
+});
+
+test('the level comes back within a tenth, and the ends are where it is loosest', () => {
+  const before = level(tone());
+  const stretched = level(timeStretch([tone()], 1.5)[0]);
+  // Measured: 2.5% over the whole take, 2.6% over the first 800 samples and
+  // 7.5% over the last 800 — the ends are covered by one window and its own
+  // taper, so a tenth is the honest bound rather than "unchanged".
+  assert.ok(Math.abs(stretched - before) / before < 0.05, 'stretch level moved: ' + round3(stretched) + ' from ' + round3(before));
+  const out = timeStretch([tone()], 2)[0];
+  assert.ok(Math.abs(level(out, 0, 800) - before) / before < 0.1, 'the head faded past a tenth');
+  assert.ok(Math.abs(level(out, out.length - 800) - before) / before < 0.1, 'the tail faded past a tenth');
+});
+
+test('silence stays silence, and nothing in is nothing out', () => {
+  const silent = timeStretch([new Float32Array(400)], 2)[0];
+  assert.equal(silent.length, 800);
+  assert.equal(level(silent), 0);
+  for (const fn of [timeStretch, resample]) {
+    assert.deepEqual(fn([new Float32Array(0)], 2).map((c) => c.length), [0]);
+    assert.deepEqual(fn([], 2), []);
+  }
+  assert.equal(pitchShift([new Float32Array(0)], 12)[0].length, 0);
+});
+
+test('a ratio that is not a speed leaves the take where it was', () => {
+  // -2 used to read as 0.01 and hand back a 100x buffer (400 000 samples).
+  const negative = resample([tone()], -2)[0];
+  assert.equal(negative.length, N);
+  assert.equal(resample([tone()], 0)[0].length, N);
+  assert.equal(resample([tone()], NaN)[0].length, N);
+  // 0.05 is a real stretch and stays allowed; nonsense is not clamped to it.
+  assert.equal(timeStretch([tone()], -2)[0].length, N);
+  // A huge ratio is still bounded by the range the stretch allows.
+  assert.equal(resample([tone()], 100)[0].length, Math.floor(N / 20));
+});
+
+test('the same take renders the same samples, and the input is not touched', () => {
+  const source = tone();
+  const copy = Float32Array.from(source);
+  const a = timeStretch([source], 1.37)[0];
+  const b = timeStretch([source], 1.37)[0];
+  assert.deepEqual(Array.from(a), Array.from(b));
+  assert.deepEqual(Array.from(source), Array.from(copy), 'the input was rewritten');
+});
+
+test('two channels stay two channels of the same length', () => {
+  const left = tone(220);
+  const right = tone(330);
+  const out = timeStretch([left, right], 2);
+  assert.equal(out.length, 2);
+  assert.equal(out[0].length, out[1].length);
+  // Each side keeps its own pitch: a stretch must not fold the two together.
+  assert.ok(Math.abs(crossings(out[1]) - 660) <= 12, 'the right side lost its pitch: ' + crossings(out[1]));
+});
