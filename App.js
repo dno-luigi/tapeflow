@@ -1,7 +1,7 @@
 import './ui/native-shim';
 import 'react-native-gesture-handler';
-import React from 'react';
-import { StyleSheet, Platform, View, useWindowDimensions } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { StyleSheet, Platform, View, useWindowDimensions, Linking } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { NavigationContainer, DefaultTheme } from '@react-navigation/native';
@@ -12,6 +12,7 @@ import { ThemeProvider, useTheme, guardScreen } from './ui/theme';
 import { lockPage } from './lib/lockPage';
 import { logBuildOnce } from './lib/build';
 import { AppStoreProvider } from './store/StudioContext';
+import { cardIdFromUrl } from './lib/cardLink';
 
 import WelcomeScreen from './screens/WelcomeScreen';
 import SignInScreen from './screens/SignInScreen';
@@ -30,8 +31,32 @@ logBuildOnce();
 const RootStack = createStackNavigator();
 
 
+// On the web the card id is in the URL before anything renders; a deep link on a
+// device is read once, before the navigator is built. Either way a card link opens
+// the deck it points at rather than a welcome the hand has to walk past.
+const WEB_URL =
+  Platform.OS === 'web' && typeof window !== 'undefined' ? String(window.location.href || '') : '';
+
 function Root() {
   const t = useTheme();
+  // null means the link has not been read yet, which is not the same as no link.
+  const [url, setUrl] = useState(WEB_URL || null);
+  useEffect(() => {
+    if (WEB_URL) return undefined;
+    let live = true;
+    Linking.getInitialURL()
+      .then((found) => {
+        if (live) setUrl(String(found || ''));
+      })
+      // A link that cannot be read is a link without a card, not a reason to stop.
+      .catch(() => {
+        if (live) setUrl('');
+      });
+    return () => {
+      live = false;
+    };
+  }, []);
+  if (url === null) return null;
   return (
     <NavigationContainer
       theme={{
@@ -40,7 +65,7 @@ function Root() {
         colors: { ...DefaultTheme.colors, primary: t.accent, background: t.bg, card: t.surface, text: t.text, border: t.border, notification: t.accent },
       }}
     >
-      <RootStack.Navigator initialRouteName="Welcome" screenOptions={{ cardStyle: { flex: 1 }, headerShown: false }}>
+      <RootStack.Navigator initialRouteName={cardIdFromUrl(url) ? 'Deck' : 'Welcome'} screenOptions={{ cardStyle: { flex: 1 }, headerShown: false }}>
       <RootStack.Screen name="Welcome" component={guardScreen(WelcomeScreen, "Welcome")} />
       <RootStack.Screen name="Sign In" component={guardScreen(SignInScreen, "Sign In")} />
       <RootStack.Screen name="Deck" component={guardScreen(DeckScreen, "Deck")} />
