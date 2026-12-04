@@ -72,14 +72,20 @@ and serves `dist/` through the Worker.
 
 ## Deploy to Cloudflare
 
-One-time setup (needs a Cloudflare account, `npx wrangler login`):
+Both D1 databases already exist and their ids are committed in `wrangler.jsonc`:
+`tapeflow` for production (the `DB` binding) and `tapeflow-previews` for previews
+(see [Preview deployments](#preview-deployments)). Nothing has to be created to
+deploy from a machine with `npx wrangler login`:
 
 ```bash
-npx wrangler d1 create tapeflow
-# copy the printed database_id into wrangler.jsonc
-npm run db:remote
+npm run db:remote   # apply db/schema.sql to tapeflow; safe to re-run
 npm run deploy
 ```
+
+Only a fork or a new Cloudflare account has to make them first:
+`npx wrangler d1 create tapeflow` and `npx wrangler d1 create tapeflow-previews`,
+then replace the two `database_id` values in `wrangler.jsonc` with the ids they
+print.
 
 `npm run deploy` builds the Expo web app into `dist/` and uploads the Worker,
 the assets and the `DB` binding. The Worker runs first for every request: `/api/*`
@@ -88,8 +94,16 @@ is answered by `worker/index.js`, everything else falls through to `ASSETS`, and
 
 ### Continuous deployment
 
-`.github/workflows/deploy-cloudflare.yml` builds and deploys on every push to
-`main`. Add these repository secrets:
+Production is deployed by Cloudflare's **Workers Builds** Git integration, which
+builds `main` in Cloudflare and uploads the Worker — that is why the deployed
+bundle's build stamp is the commit that was pushed. Its preview builds for other
+branches are what the [`previews`](wrangler.jsonc) block configures.
+
+`.github/workflows/deploy-cloudflare.yml` runs the build on every push to `main`
+and every pull request (a pull request builds and never deploys). It deploys only
+when the repository has these two secrets; without them it stays green and
+reports that it skipped, since Workers Builds already ships production. Add them
+to hand deploys to Actions instead:
 
 | Secret                  | Where to get it                                             |
 | ----------------------- | ----------------------------------------------------------- |
@@ -97,8 +111,8 @@ is answered by `worker/index.js`, everything else falls through to `ASSETS`, and
 | `CLOUDFLARE_ACCOUNT_ID` | Workers & Pages → Account ID                                 |
 
 Optionally set the `TRNV_URL` repository variable (e.g.
-`https://tapeflow.example.workers.dev` — the Worker keeps its old name, since it
-is the live origin); the workflow then smoke-tests `/api/health` after deploying.
+`https://tapeflow.ai-n.workers.dev` — the Worker keeps its old name, since it is
+the live origin); the workflow then smoke-tests `/api/health` after deploying.
 The older `TAPEFLOW_URL` variable still works as a fallback.
 
 ### Preview deployments
@@ -107,8 +121,8 @@ A preview is a throwaway deployment of the Worker plus `dist/`, published under
 its own hostname. Previews run against **`tapeflow-previews`**, not the
 production `tapeflow` database: `wrangler.jsonc` gives the `previews` block its
 own `DB` binding (`d80abfe9-4bca-47b6-ae47-97afd8cb4809`), so a preview can
-never read or write real sessions. That database is empty until you apply the
-schema to it once:
+never read or write real sessions. Its schema is already applied; re-run this
+whenever `db/schema.sql` changes (it is safe to repeat):
 
 ```bash
 npx wrangler d1 execute tapeflow-previews --remote --file=db/schema.sql

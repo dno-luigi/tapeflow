@@ -48,9 +48,9 @@ jobs:
           echo "The app built from this pull request. Nothing was deployed: deployment runs on pushes to main only." >> "$GITHUB_STEP_SUMMARY"
 
       # Nothing that needs a Cloudflare account happens until this step says so.
-      # It runs after the build on purpose: until the account is connected this
-      # workflow is still a build check, so it has to keep proving the app
-      # compiles rather than going quiet.
+      # It runs after the build on purpose: without Actions secrets this workflow
+      # is still a build check, so it has to keep proving the app compiles rather
+      # than going quiet.
       #
       #   nothing configured      -> skip the deploy, stay green, say what to set
       #   half configured         -> fail, naming what is missing
@@ -71,26 +71,19 @@ jobs:
           if [ -z "${CF_TOKEN}" ]; then token_missing=1; fi
           if [ -z "${CF_ACCOUNT_ID}" ]; then account_missing=1; fi
 
-          # A database id that is still the placeholder means `wrangler d1
-          # create tapeflow` has not been run, so there is nothing to deploy to.
-          db_placeholder=0
-          if grep -q 'REPLACE_WITH_D1_DATABASE_ID' wrangler.jsonc 2>/dev/null; then db_placeholder=1; fi
-
           if [ "${token_missing}" = 1 ] && [ "${account_missing}" = 1 ]; then
             {
               echo "ready=false"
             } >> "$GITHUB_OUTPUT"
-            echo "::notice title=Cloudflare not configured::Deploy skipped. Add the repository secrets CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID, run 'npx wrangler d1 create tapeflow' and put its id in wrangler.jsonc. See README.md."
+            echo "::notice title=Cloudflare not configured::Deploy skipped: no repository secrets. Production is deployed by Cloudflare Workers Builds, so this run is the build check. Add CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID to let this workflow deploy instead. See README.md."
             {
               echo "### Deploy skipped"
               echo
-              echo "Build is green; the Cloudflare steps did not run because this repository is not connected to an account yet."
+              echo "Build is green. The Cloudflare steps did not run because this repository has no Actions secrets."
               echo
-              echo "To turn deployment on:"
+              echo "The Worker settings, the \`DB\` binding and both D1 database ids are already committed in \`wrangler.jsonc\`, so there is nothing to create: production is deployed by Cloudflare's Workers Builds integration on \`main\`, and this workflow is the build check that also runs on pull requests."
               echo
-              echo "1. Add repository secrets \`CLOUDFLARE_API_TOKEN\` and \`CLOUDFLARE_ACCOUNT_ID\` (Settings -> Secrets and variables -> Actions)."
-              echo "2. Run \`npx wrangler d1 create tapeflow\` and replace \`REPLACE_WITH_D1_DATABASE_ID\` in \`wrangler.jsonc\` with the printed id."
-              echo "3. Optionally add a repository variable \`TRNV_URL\` so the deploy smoke-tests \`/api/health\`."
+              echo "To hand deploys to this workflow instead, add both repository secrets (Settings -> Secrets and variables -> Actions): \`CLOUDFLARE_API_TOKEN\` and \`CLOUDFLARE_ACCOUNT_ID\`. Then add the repository variable \`TRNV_URL\` so the deploy smoke-tests \`/api/health\`."
               echo
               echo "See [README.md](../blob/main/README.md) for the full setup."
             } >> "$GITHUB_STEP_SUMMARY"
@@ -107,13 +100,8 @@ jobs:
             exit 1
           fi
 
-          if [ "${db_placeholder}" = 1 ]; then
-            echo "::error title=D1 database not created::wrangler.jsonc still has the placeholder database_id. Run 'npx wrangler d1 create tapeflow' and commit the id it prints."
-            exit 1
-          fi
-
           echo "ready=true" >> "$GITHUB_OUTPUT"
-          echo "Cloudflare credentials and D1 database are configured; deploying."
+          echo "Cloudflare credentials are configured; deploying."
 
       # Idempotent: db/schema.sql uses CREATE TABLE IF NOT EXISTS.
       - name: Apply the D1 schema
